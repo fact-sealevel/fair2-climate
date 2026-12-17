@@ -391,7 +391,7 @@ def make_adapters(
     in a FACTS module, or somewhere else.
     We've kept the run function (`project_climate_openscm_runner`)
     as thin as possible, so it takes initialised adapters
-    and this is done here.
+    and the initialisation is done here.
 
     Parameters
     ----------
@@ -614,6 +614,9 @@ def main() -> None:
     rcmip_emissions_file = get_rcmip_emissions_file(data_dir)
 
     # 1. Create the input
+    # (can be changed for other scenarios e.g. CMIP7, SCI etc.,
+    # what we have here just mirrors FACTS' current approach,
+    # which only works for SSPs)
     rcmip = read_rcmip_scenario(rcmip_emissions_file, args.scenario)
     emissions = to_ar6_emissions_input(
         rcmip,
@@ -623,6 +626,9 @@ def main() -> None:
     )
 
     # 2. Initialise the adapters
+    # (This could also be done in `project_climate_openscm_runner`.
+    # The question of where to do initialisation is a design choice,
+    # I've gone for the simplest one here.)
     adapters = make_adapters(
         args.models,
         data_dir=data_dir,

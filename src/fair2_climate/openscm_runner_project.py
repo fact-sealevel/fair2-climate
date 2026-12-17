@@ -14,7 +14,7 @@ happen before it's called
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -28,6 +28,7 @@ from openscm_runner.ar6_emissions_input_1750_start import (
     run_ar6_emissions_input_1750_start,
     verify_ar6_emissions_input_1750_start,
 )
+from openscm_runner.output import RunResults
 from openscm_runner.output_specs import OutputSpecs
 
 from fair2_climate.fair2_climate_project import CenterSmooth
@@ -62,15 +63,14 @@ class OutputVariable:
 
 
 OUTPUT_VARIABLES: tuple[OutputVariable, ...] = (
-    # TODO: clarify whether FACTS wants GMST
-    # ("Surface Air Ocean Blended Temperature Change")
-    # or GSAT ("Surface Air Temperature Change").
-    # `fair2_project_climate` writes FaIR's surface temperature (GSAT)
-    # into its "gsat" file.
+    # TODO: clarify whether FACTS wants GSAT ("Surface Air Temperature Change")
+    # or GMST ("Surface Air Ocean Blended Temperature Change").
+    # We write GSAT for now, as `fair2_project_climate` does
+    # (FaIR's surface temperature, into its "gsat" file).
     OutputVariable(
-        openscm_runner_variable="Surface Air Ocean Blended Temperature Change",
+        openscm_runner_variable="Surface Air Temperature Change",
         name="surface_temperature",
-        file_label="gmst",
+        file_label="gsat",
         unit="K",
         netcdf_units="degC",
     ),
@@ -120,7 +120,7 @@ def get_output_file(
         Model name
 
     label
-        Variable label (e.g. `"gmst"`)
+        Variable label (e.g. `"gsat"`)
 
     Returns
     -------
@@ -155,8 +155,8 @@ def project_climate_openscm_runner(  # noqa: PLR0913
     1. Run with openscm-runner, with hard-coded output variables
        ([OUTPUT_VARIABLES][(m).])
     1. Post-process (centre and smooth, as `fair2_project_climate` does)
-    1. Write the output to netCDF (one file per model and variable,
-       see [get_output_file][(m).])
+       and write the output to netCDF (one file per model and variable),
+       see [post_process_and_write][(m).]
 
     Parameters
     ----------
@@ -207,31 +207,87 @@ def project_climate_openscm_runner(  # noqa: PLR0913
     )
     results.raise_if_any_failed()
 
-    scenarios = (
-        emissions.index.get_level_values("scenario").unique().tolist()
-        if "scenario" in emissions.index.names
-        else []
+    # 3. Post-process and save
+    post_process_and_write(
+        results,
+        models=tuple(adapters),
+        pipeline_id=pipeline_id,
+        output_dir=output_dir,
+        cyear_start=cyear_start,
+        cyear_end=cyear_end,
+        smooth_win=smooth_win,
+        attrs=attrs,
     )
-    for model, result in zip(adapters, results, strict=True):
+
+    # 4. Return None, like FACTS
+
+
+def post_process_and_write(  # noqa: PLR0913
+    results: RunResults[AdapterAR6EmissionsInput1750Start],
+    *,
+    models: Sequence[str],
+    pipeline_id: str,
+    output_dir: Path,
+    cyear_start: int,
+    cyear_end: int,
+    smooth_win: int,
+    attrs: Mapping[str, str] | None = None,
+) -> None:
+    """
+    Post-process each model's output and write it to netCDF
+
+    For each model and each of [OUTPUT_VARIABLES][(m).]:
+    centre and smooth ([post_process][(m).]),
+    then write one file ([write_output][(m).], [get_output_file][(m).]).
+
+    Parameters
+    ----------
+    results
+        Results of the run (one per model, each with one output)
+
+    models
+        Model names, in the same order as `results`
+
+    pipeline_id
+        FACTS pipeline ID (used in the output file names)
+
+    output_dir
+        Directory to write the output into
+
+    cyear_start
+        First year of the period the output is centred on
+
+    cyear_end
+        Last year of the period the output is centred on
+
+    smooth_win
+        Number of years to smooth the output over
+
+    attrs
+        Extra global attributes to write into each file
+    """
+    for model, result in zip(models, results, strict=True):
         (output,) = result.outputs
         raw = output.as_df()
+        years = np.array(raw.columns, dtype=int)
+        scenarios = (
+            raw.index.get_level_values("scenario").unique().tolist()
+            if "scenario" in raw.index.names
+            else []
+        )
         for variable in OUTPUT_VARIABLES:
             values, members = get_member_values(raw, variable)
-
-            # 3. Post-process
             processed = post_process(
                 values,
-                years=np.array(raw.columns, dtype=int),
+                years=years,
                 cyear_start=cyear_start,
                 cyear_end=cyear_end,
                 smooth_win=smooth_win,
             )
-
-            # 4. Write output to netCDF, FACTS-style
             write_output(
                 processed,
                 members=members,
-                years=np.array(raw.columns, dtype=int),
+                years=years,
                 variable=variable,
                 out_file=get_output_file(
                     output_dir,
@@ -255,8 +311,6 @@ def project_climate_openscm_runner(  # noqa: PLR0913
                     **(attrs or {}),
                 },
             )
-
-    # 5. Return None, like FACTS
 
 
 def get_member_values(

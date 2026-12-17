@@ -21,15 +21,19 @@ uv run --group demo python scripts/demo_project_climate_openscm_runner.py --n-me
 uv run --group demo python scripts/demo_project_climate_openscm_runner.py
 ```
 
-1. **Create the input** (pre-processing, in the demo script):
-   read the scenario from RCMIP (joined with RCMIP's `historical` if needed;
-   RCMIP's SSPs already include history) and turn it into
-   openscm-runner's input: the 52 AR6 emissions species, from 1750,
+1. **Create the input** (pre-processing, in the demo script).
+   This could be done in lots of ways.
+   In the demo, we read the scenario from RCMIP
+   (joined with RCMIP's `historical` if needed; although RCMIP's SSPs already include history so it's not needed right now)
+   and turn it into openscm-runner's input: the 52 AR6 emissions species, from 1750,
    emissions only, with openscm-runner's names and units.
-   Choices about the data (e.g. the NOx correction, see below) are made here.
+   Choices about the data (e.g. the NOx correction, see below) should always be made before calling `project_climate_openscm_runner`,
+   so `project_climate_openscm_runner` stays about running models only, not creating their input.
 2. **Initialise the adapters** (in the demo script):
    one per model, as a mapping from model name to adapter, e.g.
    `{"MAGICCAR6": ..., "FaIR-2.1.4-calibration-1.2.0": ...}`.
+   This could be done inside `project_climate_openscm_runner` instead if you wanted a slightly different interface,
+   that's really a design choice.
 3. **Run** `project_climate_openscm_runner(emissions, adapters, ...)`,
    which is deliberately thin:
     1. Checks the input with openscm-runner's verify function
@@ -37,13 +41,14 @@ uv run --group demo python scripts/demo_project_climate_openscm_runner.py
        Invalid input raises an error: it isn't fixed silently.
     2. Runs each model with hard-coded outputs.
        The same input goes to every model.
-    3. Centres on 1850-1900 and smooths (19 years), as `fair2_project_climate` does.
+    3. Post-processes, i.e. centres on 1850-1900 and smooths (19 years), as `fair2_project_climate` does.
     4. Writes one netCDF per model per variable, e.g.
-       `{pipeline_id}_MAGICCAR6_gmst.nc`, with the same layout as
+       `{pipeline_id}_MAGICCAR6_gsat.nc`, with the same layout as
        `fair2_project_climate`'s files: `(samples, years, locations)`,
        plus the ensemble member IDs.
        **FACTS developers would have to decide on the layout**
-       (e.g. one file with a `model` dimension). This is easy to change.
+       (e.g. one file with a `model` dimension, whether multiple scenario runs should go in one file or separate files).
+       This is easy to change.
     5. Returns `None`, like FACTS.
 
 The input is emissions only, AR6/CMIP6-style, from 1750.
@@ -65,6 +70,11 @@ for FaIR, that's the model version *and* the calibration
 
 Each model runs its fixed ensemble (600 members for MAGICCAR6,
 1001 for FaIR): the ensemble is part of the model's (vetted) setup.
+(For FaIR, 1001 is the full ensemble: the calibration's Zenodo record,
+https://zenodo.org/records/8399112, describes a
+"1001-member posterior (deliberately chosen)",
+constrained from a 1.5 million member prior.
+`calibrated_constrained_parameters.csv` has 1001 rows.)
 The demo's `--n-members` (the adapters' `testing_only_n_members`)
 runs only the first n members.
 **This is for testing only**: if you change the members, the results are
@@ -76,7 +86,7 @@ otherwise draws with replacement.
 `project_climate_openscm_runner` doesn't do this: it writes every member.
 If FACTS needs a fixed number of samples (e.g. to combine with other modules),
 that's a post-processing step for FACTS to decide on
-(and it should be the same for every model).
+in consultation with the SCM developers who can advise what fewer ensemble members would mean.
 
 ### Natural forcing belongs to each adapter
 
@@ -97,13 +107,9 @@ with the burning sectors converted from NO to NO2
   (`CORRECT_RCMIP_NOX` in the demo script, `True`),
   not hard-coded in the run function:
   the run function can't know whether its input needs correcting.
-  So it applies to every model, never only to FaIR.
 - **Don't apply it to data that isn't RCMIP's**: if the NOx emissions are
   already correct, it makes them wrong
   (and AR6-style data doesn't have the sectors anyway).
-- MAGICC's own historical NOx emissions are the uncorrected RCMIP total,
-  FaIR's calibration uses the corrected values.
-  So each model's calibration assumes different NOx history.
 - The effect is small: correcting NOx changes ssp245 GSAT by
   less than 0.005 K for MAGICC and about -0.01 K for FaIR.
 
@@ -127,9 +133,11 @@ differs from `fair2_project_climate` in two ways
 
 ## Outputs: open questions for FACTS
 
-- **GMST or GSAT?** `fair2_project_climate`'s "gsat" file holds
-  FaIR's surface temperature. We write GMST
-  (`"Surface Air Ocean Blended Temperature Change"`) for now.
+- **GSAT or GMST?** `fair2_project_climate`'s "gsat" file holds
+  FaIR's surface temperature (GSAT). We write GSAT
+  (`"Surface Air Temperature Change"`) for now, to match.
+  FACTS may want GMST (`"Surface Air Ocean Blended Temperature Change"`)
+  instead, which both adapters can provide.
     - MAGICC calculates GMST (`SURFACE_MIXEDLAYERTEMP`,
       which pymagicc maps to "Surface Air Ocean Blended Temperature Change")
       and GSAT (`SURFACE_TEMP`). GMST is about GSAT / 1.06.
@@ -146,7 +154,7 @@ differs from `fair2_project_climate` in two ways
       ("Heat Content"). The ocean is about 91% of the total.
     - For FaIR, "Heat Content|Ocean" is 0.92 x the total
       (openscm-runner v1's FaIR adapter default; AR6 WG1 Ch 7 gives 91%
-      for 1971-2018). Another constant to revisit.
+      for 1971-2018). This is another constant/convention to revisit.
     - We write "Heat Content|Ocean" for now.
 - **Ocean layer temperatures.** `fair2_project_climate` also writes
   FaIR's three-layer temperatures (for the thermal expansion modules).
@@ -162,13 +170,13 @@ takes about 45 s on a laptop (MAGICC with one process per CPU),
 once the downloads are cached.
 RCMIP ssp245 with the NOx correction, relative to 1850-1900, 19-year smoothed:
 
-| | GMST 2020 | GMST 2050 | GMST 2100 | GMST 2300 | Ocean heat content 2100 (10^22 J) |
+| | GSAT 2020 | GSAT 2050 | GSAT 2100 | GSAT 2300 | Ocean heat content 2100 (10^22 J) |
 |---|---|---|---|---|---|
-| MAGICCAR6 | 1.35 (1.09-1.64) | 2.07 (1.63-2.73) | 2.80 (2.03-4.06) | 3.09 (1.98-5.28) | 197 (130-285) |
-| FaIR-2.1.4-calibration-1.2.0 | 1.14 (0.96-1.28) | 1.79 (1.43-2.25) | 2.50 (1.84-3.58) | 2.88 (1.81-4.95) | 199 (146-252) |
+| MAGICCAR6 | 1.39 (1.12-1.67) | 2.12 (1.67-2.79) | 2.85 (2.07-4.14) | 3.15 (2.04-5.39) | 197 (130-285) |
+| FaIR-2.1.4-calibration-1.2.0 | 1.19 (1.00-1.33) | 1.86 (1.49-2.34) | 2.60 (1.91-3.73) | 3.00 (1.89-5.15) | 199 (146-252) |
 
-Median (5-95%). FaIR's GMST is GSAT / 1.04, has no contrails
-and is an annual mean (see above).
+Median (5-95%). FaIR has no contrails
+and its output is an annual mean (see above).
 FaIR's ocean heat content is 0.92 x its total heat content.
 MAGICC's history is emissions-driven
 (see the MAGICC section for how that differs from AR6).
@@ -200,7 +208,8 @@ on the `facts2-prototype` branch on GitHub
 The full demo gives byte-identical output with an editable local install
 and the pinned GitHub install.
 
-Neither new adapter has been through openscm-runner's acceptance testing.
+Neither new adapter has been through openscm-runner's acceptance testing,
+this is just a demo of the interface.
 
 ## FaIR: `fair2_project_climate` vs FaIR via openscm-runner
 
@@ -347,8 +356,9 @@ Where the differences come from:
 so no emissions-driven setup is exactly "the AR6 setup".
 We chose the pre-industrial balance (stable pre-industrial state,
 no dependence on the input's emissions in particular years).
-Whether MAGICC needs a recalibration for emissions-driven history
-is an open question.
+MAGICC needs a recalibration for emissions-driven history.
+That will come in future.
+For now, this is fine for a demonstration of the interfaces.
 
 ### The NOx correction (MAGICC)
 
