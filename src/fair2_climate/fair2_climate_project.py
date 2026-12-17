@@ -2,12 +2,48 @@ import numpy as np
 import pandas as pd
 from datetime import datetime
 import xarray as xr
+import importlib.metadata
+
 from fair2_climate.fill_from_rcmip import fill_from_rcmip
 
 
 # Function that prepares the RCMIP emissions data
 def prep_rcmip_emissions_conc(scenario, rcmip_file):
     pass
+
+
+# Function that gets the version of the installed fair package
+def get_fair_version():
+    return importlib.metadata.version("fair")
+
+
+# Function that builds the global attributes shared by the output netcdf files
+def build_output_attrs(
+    scenario,
+    fair_version,
+    rcmip_emissions_file,
+    calibration_file,
+    cyear_start,
+    cyear_end,
+    smooth_win,
+):
+    return {
+        "Source": "FACTS",
+        "Date Created": str(datetime.now()),
+        "Description": (
+            f"Fair v={fair_version} scenario simulations with AR6-calibrated settings."
+            " Simulations based on parameters developed here: https://github.com/chrisroadmap/ar6/tree/main/notebooks."
+            " Parameters obtained from: https://zenodo.org/records/8399112."
+        ),
+        "Method": ("Temperature return from f = FAIR(ch4_method='Thornhill2021')."),
+        "Scenario emissions file": rcmip_emissions_file,
+        "FAIR Parameters file": calibration_file,
+        "FaIR version": f"{fair_version}",
+        "Scenario": scenario,
+        "Centered": "{}-{} mean".format(cyear_start, cyear_end),
+        "Smoothing window": "{} years".format(smooth_win),
+        "Note": "Code Provided by Víctor Malagón Santos and adapted to FACTS by Alex Reedy.",
+    }
 
 
 def fair2_project_climate(
@@ -380,24 +416,19 @@ def fair2_project_climate(
     # deeptemps = deeptemps[sample_idx,:,np.newaxis]
     # ohcs = ohcs[sample_idx,:,np.newaxis]
 
+    # Set version
+    fair_version = get_fair_version()
+
     # Set up the global attributes for the output netcdf files
-    attrs = {
-        "Source": "FACTS",
-        "Date Created": str(datetime.now()),
-        "Description": (
-            "Fair v=2.1.2 scenario simulations with AR6-calibrated settings."
-            " Simulations based on parameters developed here: https://github.com/chrisroadmap/ar6/tree/main/notebooks."
-            " Parameters obtained from: https://zenodo.org/records/8399112."
-        ),
-        "Method": ("Temperature retunr from f = FAIR(ch4_method='Thornhill2021')."),
-        "Scenario emissions file": rcmip_emissions_file,
-        "FAIR Parameters file": calibration_file,
-        "FaIR version": "2.1.6",
-        "Scenario": scenario,
-        "Centered": "{}-{} mean".format(cyear_start, cyear_end),
-        "Smoothing window": "{} years".format(smooth_win),
-        "Note": "Code Provided by Víctor Malagón Santos and adapted to FACTS by Alex Reedy.",
-    }
+    attrs = build_output_attrs(
+        scenario=scenario,
+        fair_version=fair_version,
+        rcmip_emissions_file=rcmip_emissions_file,
+        calibration_file=calibration_file,
+        cyear_start=cyear_start,
+        cyear_end=cyear_end,
+        smooth_win=smooth_win,
+    )
 
     # Create the variable datasets
     tempds = xr.Dataset(
