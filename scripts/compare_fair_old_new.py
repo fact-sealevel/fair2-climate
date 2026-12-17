@@ -2,9 +2,13 @@
 Compare `fair2_project_climate` with FaIR run via openscm-runner
 
 Checks that the openscm-runner route (`FaIRAdapterAR6EmissionsInput1750Start`,
-RCMIP input via `fair2_climate.rcmip`, the same post-processing)
+RCMIP input via the demo script's pre-processing, the same post-processing)
 reproduces `fair2_project_climate`,
 then shows the effect of each difference between the two.
+
+This isn't really relevant for FACTS developers,
+but does bring up some questions for writing an OpenSCM-Runner adapter for FaIR
+(so I've kept it here so I can refer to it in those discussions).
 
 How to run it (from the root of this repository):
 
@@ -26,26 +30,23 @@ from pathlib import Path
 
 import numpy as np
 import xarray as xr
+from openscm_runner.adapters.fair_v2_1_4_calibration_v1_2_0 import (
+    FaIRAdapterAR6EmissionsInput1750Start,
+)
+from openscm_runner.adapters.fair_v2_1_4_calibration_v1_2_0.ar6_emissions_input_1750_start import (  # noqa: E501
+    GMST_OVER_GSAT,
+    OCEAN_SHARE_OF_HEAT_CONTENT,
+)
 from openscm_runner.ar6_emissions_input_1750_start import (
     run_ar6_emissions_input_1750_start,
 )
 from openscm_runner.output_specs import OutputSpecs
 
 from fair2_climate.fair2_climate_project import fair2_project_climate
-from fair2_climate.fair_adapter import (
-    GMST_OVER_GSAT,
-    OCEAN_SHARE_OF_HEAT_CONTENT,
-    FaIRAdapterAR6EmissionsInput1750Start,
-)
 from fair2_climate.openscm_runner_project import (
     OutputVariable,
     get_member_values,
     post_process,
-)
-from fair2_climate.rcmip import (
-    get_rcmip_nox_aviation,
-    read_rcmip_scenario,
-    to_ar6_emissions_input,
 )
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -53,6 +54,9 @@ from demo_project_climate_openscm_runner import (  # noqa: E402
     get_facts_fair_data,
     get_fair_files,
     get_rcmip_emissions_file,
+    get_rcmip_nox_aviation,
+    read_rcmip_scenario,
+    to_ar6_emissions_input,
 )
 
 LAST_YEAR = 2300

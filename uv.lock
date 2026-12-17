@@ -255,7 +255,7 @@ dependencies = [
 
 [package.dev-dependencies]
 demo = [
-    { name = "openscm-runner", extra = ["magicc-ar6"] },
+    { name = "openscm-runner", extra = ["fair-v2-1-4-calibration-v1-2-0", "magicc-ar6"] },
     { name = "pandas-openscm" },
     { name = "pooch" },
 ]
@@ -272,7 +272,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 demo = [
-    { name = "openscm-runner", extras = ["magicc-ar6"], git = "https://github.com/openscm/openscm-runner?rev=f8fc88e9ab3ea2d93a344097f7c5971ea663fad9" },
+    { name = "openscm-runner", extras = ["magicc-ar6", "fair-v2-1-4-calibration-v1-2-0"], git = "https://github.com/openscm/openscm-runner?rev=18b601c9ae67aa4d04357552179b0117cd02b4d6" },
     { name = "pandas-openscm", specifier = ">=0.9.0" },
     { name = "pooch", specifier = ">=1.8.0" },
 ]
@@ -578,12 +578,16 @@ wheels = [
 [[package]]
 name = "openscm-runner"
 version = "0.14.0a1"
-source = { git = "https://github.com/openscm/openscm-runner?rev=f8fc88e9ab3ea2d93a344097f7c5971ea663fad9#f8fc88e9ab3ea2d93a344097f7c5971ea663fad9" }
+source = { git = "https://github.com/openscm/openscm-runner?rev=18b601c9ae67aa4d04357552179b0117cd02b4d6#18b601c9ae67aa4d04357552179b0117cd02b4d6" }
 dependencies = [
     { name = "pandas" },
 ]
 
 [package.optional-dependencies]
+fair-v2-1-4-calibration-v1-2-0 = [
+    { name = "fair" },
+    { name = "openscm-units" },
+]
 magicc-ar6 = [
     { name = "f90nml" },
     { name = "openscm-units" },

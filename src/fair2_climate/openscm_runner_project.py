@@ -5,13 +5,16 @@ A demonstration of how `fair2_project_climate` could become a function
 that runs any adapter openscm-runner supports
 (see `NOTES.md` for the open questions).
 
-Needs the `demo` dependency group (`uv sync --group demo`).
+The function is deliberately thin: it checks the input, runs the models,
+post-processes and writes the output.
+Creating the input (e.g. from RCMIP) and initialising the adapters
+happen before it's called
+(see `scripts/demo_project_climate_openscm_runner.py`).
 """
 
 from __future__ import annotations
 
-import dataclasses
-from collections.abc import Callable, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -20,124 +23,14 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import xarray as xr
-from openscm_runner.adapters.magicc_ar6 import (
-    MAGICCAR6AdapterAR6EmissionsInput1750Start,
-    MAGICCAR6AdapterConfiguration,
-)
 from openscm_runner.ar6_emissions_input_1750_start import (
     AdapterAR6EmissionsInput1750Start,
     run_ar6_emissions_input_1750_start,
+    verify_ar6_emissions_input_1750_start,
 )
 from openscm_runner.output_specs import OutputSpecs
 
 from fair2_climate.fair2_climate_project import CenterSmooth
-from fair2_climate.fair_adapter import FaIRAdapterAR6EmissionsInput1750Start, FaIRFiles
-from fair2_climate.rcmip import read_rcmip_scenario, to_ar6_emissions_input
-
-# ---------------------------------------------------------------------------
-# Picking the models to run
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, kw_only=True)
-class AdapterSetup:
-    """
-    Everything needed to make the adapters
-
-    Each adapter only uses the pieces it needs,
-    so only the pieces for the models you run have to be given.
-    """
-
-    magicc_ar6_configuration: MAGICCAR6AdapterConfiguration | None = None
-    """Configuration for the MAGICC AR6 adapter"""
-
-    fair_files: FaIRFiles | None = None
-    """Files that define the FaIR setup"""
-
-    testing_only_n_members: int | None = None
-    """
-    Only run the first this many members of each model's ensemble
-
-    /// warning | For testing only
-    Each adapter runs a fixed ensemble, the one it has been set up (and vetted) with.
-    If you change the number of members, the results are no longer
-    the ones of that setup: don't use them for anything other than testing.
-    ///
-    """
-
-
-def _make_magicc_ar6(setup: AdapterSetup) -> AdapterAR6EmissionsInput1750Start:
-    if setup.magicc_ar6_configuration is None:
-        msg = "MAGICCAR6 needs `magicc_ar6_configuration`"
-        raise ValueError(msg)
-
-    configuration = setup.magicc_ar6_configuration
-    if setup.testing_only_n_members is not None:
-        configuration = dataclasses.replace(
-            configuration, testing_only_n_members=setup.testing_only_n_members
-        )
-
-    return MAGICCAR6AdapterAR6EmissionsInput1750Start(configuration=configuration)
-
-
-def _make_fair(setup: AdapterSetup) -> AdapterAR6EmissionsInput1750Start:
-    if setup.fair_files is None:
-        msg = "FaIR needs `fair_files`"
-        raise ValueError(msg)
-
-    return FaIRAdapterAR6EmissionsInput1750Start(
-        files=setup.fair_files, testing_only_n_members=setup.testing_only_n_members
-    )
-
-
-ADAPTER_FACTORIES: dict[
-    str, Callable[[AdapterSetup], AdapterAR6EmissionsInput1750Start]
-] = {
-    "MAGICCAR6": _make_magicc_ar6,
-    "FaIR-2.1.4-calibration-1.2.0": _make_fair,
-}
-"""
-Model name to the function that makes its adapter
-
-The name identifies everything that determines the model's response,
-e.g. for FaIR, both the model version and the calibration.
-
-This is one way of answering "how do I pick the models to run?".
-FACTS developers can pick a different pattern if they want
-(e.g. entry points, so models can be added without changing this module).
-"""
-
-
-def get_adapter(model: str, setup: AdapterSetup) -> AdapterAR6EmissionsInput1750Start:
-    """
-    Get the adapter for a model
-
-    Parameters
-    ----------
-    model
-        Model name (a key of [ADAPTER_FACTORIES][(m).])
-
-    setup
-        Everything needed to make the adapter
-
-    Returns
-    -------
-    :
-        Adapter
-
-    Raises
-    ------
-    ValueError
-        `model` isn't known, or `setup` doesn't have what the model needs
-    """
-    try:
-        factory = ADAPTER_FACTORIES[model]
-    except KeyError:
-        msg = f"Unknown model {model!r}. Known models: {sorted(ADAPTER_FACTORIES)}"
-        raise ValueError(msg) from None
-
-    return factory(setup)
-
 
 # ---------------------------------------------------------------------------
 # Outputs
@@ -243,25 +136,22 @@ def get_output_file(
 
 
 def project_climate_openscm_runner(  # noqa: PLR0913
-    scenario: str,
-    rcmip_emissions_file: Path | str,
-    models: Sequence[str],
+    emissions: pd.DataFrame,
+    adapters: Mapping[str, AdapterAR6EmissionsInput1750Start],
     *,
-    adapter_setup: AdapterSetup,
     pipeline_id: str,
     output_dir: Path | str,
-    last_year: int = 2300,
     cyear_start: int = 1850,
     cyear_end: int = 1900,
     smooth_win: int = 19,
-    correct_rcmip_nox: bool = True,
+    attrs: Mapping[str, str] | None = None,
 ) -> None:
     """
-    Project climate for an RCMIP emissions scenario with each model
+    Project climate for an emissions scenario with each model
 
-    1. Join the input scenario with history if needed
-    1. Shape the data into openscm-runner's form
-       (AR6-style emissions from 1750)
+    1. Check the input is valid AR6-style emissions from 1750
+       (it is checked, not fixed:
+       creating the input is up to the caller)
     1. Run with openscm-runner, with hard-coded output variables
        ([OUTPUT_VARIABLES][(m).])
     1. Post-process (centre and smooth, as `fair2_project_climate` does)
@@ -270,26 +160,18 @@ def project_climate_openscm_runner(  # noqa: PLR0913
 
     Parameters
     ----------
-    scenario
-        RCMIP scenario to run (e.g. `"ssp245"`)
+    emissions
+        AR6-style emissions from 1750 (one scenario), see
+        `openscm_runner.ar6_emissions_input_1750_start.verify_ar6_emissions_input_1750_start`
 
-    rcmip_emissions_file
-        RCMIP emissions file
-
-    models
-        Models to run (see [ADAPTER_FACTORIES][(m).] for the options)
-
-    adapter_setup
-        Everything needed to make the models' adapters
+    adapters
+        Model name (used in the output file names) to its (initialised) adapter
 
     pipeline_id
         FACTS pipeline ID (used in the output file names)
 
     output_dir
         Directory to write the output into
-
-    last_year
-        Last year to run
 
     cyear_start
         First year of the period the output is centred on
@@ -300,40 +182,43 @@ def project_climate_openscm_runner(  # noqa: PLR0913
     smooth_win
         Number of years to smooth the output over
 
-    correct_rcmip_nox
-        Whether to correct RCMIP's NOx emissions
-        (see `fair2_climate.rcmip.correct_rcmip_nox`).
-        This applies to every model.
+    attrs
+        Extra global attributes to write into each file
+        (e.g. where the emissions came from)
+
+    Raises
+    ------
+    openscm_runner.errors.InvalidInputError
+        `emissions` isn't valid AR6-style emissions from 1750
     """
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Join the input scenario with history if needed
-    rcmip = read_rcmip_scenario(rcmip_emissions_file, scenario)
+    # 1. Check the input
+    verify_ar6_emissions_input_1750_start((emissions,))
 
-    # 2. Shape the data into openscm-runner's form
-    emissions = to_ar6_emissions_input(
-        rcmip, scenario=scenario, last_year=last_year, correct_nox=correct_rcmip_nox
-    )
-
-    # 3. Run with openscm-runner
-    adapters = tuple(get_adapter(model, adapter_setup) for model in models)
+    # 2. Run with openscm-runner
     results = run_ar6_emissions_input_1750_start(
         (emissions,),
-        adapters=adapters,
+        adapters=tuple(adapters.values()),
         output_specs=OutputSpecs(
             tuple(v.openscm_runner_variable for v in OUTPUT_VARIABLES)
         ),
     )
     results.raise_if_any_failed()
 
-    for model, result in zip(models, results, strict=True):
+    scenarios = (
+        emissions.index.get_level_values("scenario").unique().tolist()
+        if "scenario" in emissions.index.names
+        else []
+    )
+    for model, result in zip(adapters, results, strict=True):
         (output,) = result.outputs
         raw = output.as_df()
         for variable in OUTPUT_VARIABLES:
             values, members = get_member_values(raw, variable)
 
-            # 4. Post-process
+            # 3. Post-process
             processed = post_process(
                 values,
                 years=np.array(raw.columns, dtype=int),
@@ -342,7 +227,7 @@ def project_climate_openscm_runner(  # noqa: PLR0913
                 smooth_win=smooth_win,
             )
 
-            # 5. Write output to netCDF
+            # 4. Write output to netCDF, FACTS-style
             write_output(
                 processed,
                 members=members,
@@ -364,15 +249,14 @@ def project_climate_openscm_runner(  # noqa: PLR0913
                     ),
                     "Model": model,
                     "openscm-runner variable": variable.openscm_runner_variable,
-                    "Scenario emissions file": str(rcmip_emissions_file),
-                    "Scenario": scenario,
-                    "RCMIP NOx corrected": str(correct_rcmip_nox),
+                    "Scenario": ", ".join(str(s) for s in scenarios),
                     "Centered": f"{cyear_start}-{cyear_end} mean",
                     "Smoothing window": f"{smooth_win} years",
+                    **(attrs or {}),
                 },
             )
 
-    # 6. Return None
+    # 5. Return None, like FACTS
 
 
 def get_member_values(

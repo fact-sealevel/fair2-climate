@@ -10,6 +10,9 @@ Check MAGICC's AR6-style emissions from 1750 adapter
 1. Control: hold emissions at their 1750 values
    and switch natural forcing off. Is the response zero?
 
+Like for the FaIR script, this isn't really relevant for FACTS developers.
+It's a handy reference for me though potentially, so I've kept it.
+
 How to run it (from the root of this repository):
 
 ```sh
@@ -41,13 +44,14 @@ from openscm_runner.adapters.magicc_ar6.ar6_emissions_input_1750_start import (
 from openscm_runner.adapters.magicc_ar6.naming import to_magicc_emissions
 from openscm_runner.output_specs import OutputSpecs
 
-from fair2_climate.rcmip import read_rcmip_scenario, to_ar6_emissions_input
 
 sys.path.insert(0, str(Path(__file__).parent))
 from demo_project_climate_openscm_runner import (  # noqa: E402
     get_facts_fair_data,
     get_magicc_ar6_configuration,
     get_rcmip_emissions_file,
+    read_rcmip_scenario,
+    to_ar6_emissions_input,
 )
 
 LAST_YEAR = 2300

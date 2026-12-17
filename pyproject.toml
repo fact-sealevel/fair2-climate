@@ -27,10 +27,10 @@ dev = [
 # What `project_climate_openscm_runner` and the demo scripts need
 # (`uv sync --group demo`)
 demo = [
-    "openscm-runner[magicc-ar6]",
+    "openscm-runner[magicc-ar6,fair-v2-1-4-calibration-v1-2-0]",
     "pandas-openscm>=0.9.0",
     "pooch>=1.8.0",
 ]
 
 [tool.uv.sources]
-openscm-runner = { git = "https://github.com/openscm/openscm-runner", rev = "f8fc88e9ab3ea2d93a344097f7c5971ea663fad9" }
+openscm-runner = { git = "https://github.com/openscm/openscm-runner", rev = "18b601c9ae67aa4d04357552179b0117cd02b4d6" }
