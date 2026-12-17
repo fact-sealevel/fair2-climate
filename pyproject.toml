@@ -24,3 +24,13 @@ build-backend = "uv_build"
 dev = [
     "ruff>=0.14.13",
 ]
+# What `project_climate_openscm_runner` and the demo scripts need
+# (`uv sync --group demo`)
+demo = [
+    "openscm-runner[magicc-ar6]",
+    "pandas-openscm>=0.9.0",
+    "pooch>=1.8.0",
+]
+
+[tool.uv.sources]
+openscm-runner = { git = "https://github.com/openscm/openscm-runner", rev = "f8fc88e9ab3ea2d93a344097f7c5971ea663fad9" }
